@@ -82,6 +82,10 @@
   #game-over-screen h1 {
     color: #e53935;
   }
+  /* win variant reuses the end screen but reads as a success, not a crash */
+  #game-over-screen.win h1 {
+    color: #4caf50;
+  }
   .final-score {
     margin: 0 0 6px;
     font-size: 18px;
@@ -153,7 +157,7 @@
 </div>
 <div id="game-over-screen" class="hidden">
   <div class="menu">
-    <h1>Game Over</h1>
+    <h1 id="game-over-title">Game Over</h1>
     <p class="final-score">Final score<span class="score-value" id="final-score">0</span></p>
     <p class="death-reason" id="death-reason">You crashed into your own tail!</p>
     <button type="button" id="restart-button">Restart</button>
@@ -161,6 +165,7 @@
   </div>
 </div>
 <canvas width="400" height="400" id="game"></canvas>
+<script src="spawn.js"></script>
 <script>
 var canvas = document.getElementById('game');
 var context = canvas.getContext('2d');
@@ -168,6 +173,11 @@ var context = canvas.getContext('2d');
 // the canvas width & height, snake x & y, and the apple x & y, all need to be a multiples of the grid size in order for collision detection to work
 // (e.g. 16 * 25 = 400)
 var grid = 16;
+
+// board dimensions in whole cells (canvas is 400x400 with a 16px grid = 25x25).
+// used by the apple-spawning logic to enumerate every cell on the board.
+var COLS = canvas.width / grid;
+var ROWS = canvas.height / grid;
 
 // ---- Speed / timing configuration ----
 // Snake movement uses a fixed timestep so the speed is identical on every
@@ -222,12 +232,6 @@ var apple = {
   x: 320,
   y: 320
 };
-
-// get random whole numbers in a specific range
-// @see https://stackoverflow.com/a/1527820/2124254
-function getRandomInt(min, max) {
-  return Math.floor(Math.random() * (max - min)) + min;
-}
 
 // game loop
 function loop(timestamp) {
@@ -309,9 +313,9 @@ function loop(timestamp) {
       snake.maxCells++;
       score++;
 
-      // canvas is 400x400 which is 25x25 grids
-      apple.x = getRandomInt(0, 25) * grid;
-      apple.y = getRandomInt(0, 25) * grid;
+      // place the next apple on a free cell only (never on the snake). if the
+      // board is completely full this triggers the win state instead.
+      spawnApple();
     }
 
     // check collision with all cells after this one (modified bubble sort)
@@ -374,6 +378,7 @@ document.addEventListener('keydown', function(e) {
 var startScreen = document.getElementById('start-screen');
 var playButton = document.getElementById('play-button');
 var gameOverScreen = document.getElementById('game-over-screen');
+var gameOverTitleEl = document.getElementById('game-over-title');
 var finalScoreEl = document.getElementById('final-score');
 var deathReasonEl = document.getElementById('death-reason');
 var restartButton = document.getElementById('restart-button');
@@ -388,14 +393,50 @@ function resetGame() {
   snake.cells = [];
   snake.maxCells = 4;
 
-  apple.x = 320;
-  apple.y = 320;
+  // place the opening apple on a free cell (never under the starting snake)
+  spawnApple();
 
   // reset speed back to the initial value and re-arm the fixed-timestep clock
   tickMs = INITIAL_TICK_MS;
   lastMoveTime = 0;
   prevMoveTime = 0;
   score = 0;
+}
+
+// place a new apple on a random free cell. the apple never lands on the snake
+// (head or any body segment). when the board is completely full there are no
+// free cells, so the run ends in the win state instead of looping forever.
+function spawnApple() {
+  // snake.cells holds every body segment (head included once moving); right
+  // after a reset it's empty, so include the live head position too.
+  var occupied = snake.cells.slice();
+  occupied.push({ x: snake.x, y: snake.y });
+
+  var cell = SnakeSpawn.pickApple(COLS, ROWS, grid, occupied);
+  if (!cell) {
+    win();
+    return;
+  }
+
+  apple.x = cell.x;
+  apple.y = cell.y;
+}
+
+// the board is completely filled by the snake: end the run as a win
+function win() {
+  if (state !== STATE.PLAYING) {
+    return;
+  }
+
+  state = STATE.GAME_OVER;
+  gameOverTitleEl.textContent = 'You Win!';
+  gameOverScreen.classList.add('win');
+  finalScoreEl.textContent = score;
+  deathReasonEl.textContent = 'You filled the entire board!';
+  gameOverScreen.classList.remove('hidden');
+
+  // focus Restart so keyboard-only players can act immediately
+  restartButton.focus();
 }
 
 // stop gameplay and show the Game Over screen with the final score
@@ -406,6 +447,8 @@ function gameOver(reason) {
   }
 
   state = STATE.GAME_OVER;
+  gameOverTitleEl.textContent = 'Game Over';
+  gameOverScreen.classList.remove('win');
   finalScoreEl.textContent = score;
   deathReasonEl.textContent = reason;
   gameOverScreen.classList.remove('hidden');
