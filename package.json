@@ -1,0 +1,9 @@
+{
+  "name": "snake-game",
+  "version": "1.0.0",
+  "description": "Basic Snake HTML game.",
+  "private": true,
+  "scripts": {
+    "test": "node --test"
+  }
+}
